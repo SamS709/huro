@@ -23,7 +23,7 @@ class DeployConfig:
     kd_stand: float = 5.0
     kp_policy: float = 25.0  # MUST match the training actuator model
     kd_policy: float = 0.5
-    action_scale: float = 0.25
+    action_scale: list = [0.06, 0.03, 0.08]
     clip_actions: float | None = None  # training cfg.clamp_actions -> desired_clip_actions
     filter_alpha: float | None = None  # training cfg.filter_actions -> alpha (0.8 in the training env)
     proprio_hist_length: int = 0  # MUST equal the training cfg.proprio_hist_length (policy input = H+1 frames)
@@ -51,6 +51,28 @@ class DeployConfig:
 
     # ---- joystick (sensor_msgs/Joy button indices)
     buttons: dict = field(default_factory=lambda: {"emergency": 8, "policy": 9, "stand_down": 0, "stand_up": 4})
+    
+    lin_vel: float = 2.0
+    ang_vel: float = 0.25
+    gravity: float = 1.0
+    joint_pos: float = 1.0
+    joint_vel: float = 0.05
+    foot_pos: float = 5.0
+    foot_vel: float = 0.1
+    joint_acc: float = 0.0025
+    torque: float = 0.05            # ≈ 1 / typical peak torque; for a 23.5 Nm limit use ~0.04
+    cmd_scale: list = [2.0, 2.0, 0.5]
+    action: float = 1.0
+    height: float = 5.0             # heights/clearances are ~0.1–0.4 m → ~0.5–2
+    contact_force: float = 0.01     # feet forces ~0–150 N → 0–1.5
+    air_time: float = 1.0           # already clamped to 1 s
+    feet_pos: float = 2.0           # offsets from the base, ~±0.3 m
+    feet_vel: float = 0.5
+    friction: float = 1.0        # 0.3–1.2
+    restitution: float = 5.0     # 0–0.15 → 0–0.75
+    mass: float = 0.5            # -1..+3 kg → -0.5..1.5
+    com: float = 10.0            # ±0.1 m → ±1
+    gain: float = 5.0            # ±0.2 → ±1
 
     @property
     def default_pos_sdk(self) -> tuple[float, ...]:

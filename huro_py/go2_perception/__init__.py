@@ -15,6 +15,8 @@ import importlib
 _EXPORTS = {
     "HeightGrid": ".height_grid", "rays_in_lidar_frame": ".height_grid",
     "LocomotionController": ".locomotion", "build_loc_obs": ".locomotion", "build_proprio": ".locomotion",
+    "Go2FootIk": ".go2_foot_ik",
+    "ObsScaleCfg": ".obs_scale_cfg"
 }
 __all__ = list(_EXPORTS)
 
