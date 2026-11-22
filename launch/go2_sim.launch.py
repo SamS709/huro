@@ -10,11 +10,19 @@ def generate_launch_description():
     rviz_launch = IncludeLaunchDescription(
         launch.launch_description_sources.PythonLaunchDescriptionSource(
             foo_dir + "/launch/go2_rviz.launch.py"
-        )
+        ),
+        launch_arguments={"use_sim_time": "true"}.items(),
     )
 
     ## HURo Sim Node ##
-    sim_node = Node(package="huro", executable="sim_go2", name="sim_go2")
+    sim_node = Node(
+        package="huro", executable="sim_go2", name="sim_go2",
+        output="screen",
+        additional_env={
+            "__GLX_VENDOR_LIBRARY_NAME": "mesa",
+            "LIBGL_ALWAYS_SOFTWARE": "1",
+        },
+    )
 
     return launch.LaunchDescription(
         [

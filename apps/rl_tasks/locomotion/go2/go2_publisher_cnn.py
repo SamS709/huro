@@ -93,6 +93,7 @@ class Go2PolicyController(Node):
         self.last_cmd_q: torch.Tensor | None = None
         self.ramp: JointRamp | None = None
         self.release: EmergencyRelease | None = None
+        self._zero_lidar = False
         self._auto_start_policy = any(v is not None for v in (vx, vy, wz))
         self._events: list[str] = []  # button rising edges, consumed by the control tick
         self._prev_pressed: set[int] = set()
@@ -161,12 +162,27 @@ class Go2PolicyController(Node):
         elif name == "policy":
             if self.mode == Mode.STAND_DOWN or (self.mode == Mode.STAND_UP and self._auto_start_policy):
                 log.warning("Policy request ignored while standing: stand up first.")
-            elif not self.lidar_map.has_data:
-                log.warning("Policy request ignored: no lidar cloud received yet.")
             else:
-                log.info("Policy running...")
-                self.runner.reset()
-                self.mode = Mode.POLICY
+                self._start_policy()
+
+    def _start_policy(self) -> None:
+        if not self.lidar_map.has_data:
+            while True:
+                answer = input(
+                    "No lidar cloud received. Run the policy without height information? [Y/N]: "
+                ).strip().lower()
+                if answer in {"y", "n"}:
+                    break
+                print("Please answer Y or N.")
+            if answer == "n":
+                self.get_logger().warning("Policy start cancelled: lidar cloud is unavailable.")
+                return
+            self._zero_lidar = True
+        else:
+            self._zero_lidar = False
+        self.get_logger().info("Policy running...")
+        self.runner.reset()
+        self.mode = Mode.POLICY
 
     def run(self) -> None:
         """Control tick (cfg.step_dt)."""
@@ -192,8 +208,7 @@ class Go2PolicyController(Node):
             self._publish(q, c.kp_stand, c.kd_stand)
             if self.mode == Mode.STAND_UP and self._auto_start_policy and complete:
                 self.get_logger().info("Standing up complete; starting policy...")
-                self.runner.reset()
-                self.mode = Mode.POLICY
+                self._start_policy()
         elif self.mode == Mode.POLICY:
             self._policy_tick(state, now)
         elif self.mode == Mode.EMERGENCY:
@@ -202,14 +217,11 @@ class Go2PolicyController(Node):
 
     def _policy_tick(self, state, now: float) -> None:
         log = self.get_logger()
-        if not self.lidar_map.has_data:
-            log.info("Waiting for /utlidar/cloud...", throttle_duration_sec=2.0)
-            return
-        if self.lidar_map.stale(now):
+        if self.lidar_map.has_data and self.lidar_map.stale(now):
             log.warning("No lidar cloud: height grid cleared (all cells invalid).", throttle_duration_sec=2.0)
             self.lidar_map.clear()
         cmd = self.commands.get(now)
-        q_target = self.runner.step(state, cmd, self.lidar_map.observation(False))
+        q_target = self.runner.step(state, cmd, self.lidar_map.observation(zero_test=self._zero_lidar))
         self._publish(q_target, self.cfg.kp_policy, self.cfg.kd_policy)
 
 

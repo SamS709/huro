@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.8)
 project(huro)
 
+if(POLICY CMP0072)
+  cmake_policy(SET CMP0072 NEW)
+endif()
+
 if(CMAKE_COMPILER_IS_GNUCXX OR CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
@@ -25,6 +29,19 @@ find_package(unitree_api REQUIRED)
 
 # MuJoCo
 find_package(mujoco REQUIRED)
+find_package(glfw3 QUIET)
+find_package(Threads REQUIRED)
+if(TARGET glfw)
+  set(SIM_GO2_GLFW_TARGET glfw)
+elseif(TARGET glfw3)
+  set(SIM_GO2_GLFW_TARGET glfw3)
+else()
+  find_library(SIM_GO2_GLFW_LIBRARY NAMES glfw glfw3)
+  if(NOT SIM_GO2_GLFW_LIBRARY)
+    message(FATAL_ERROR "GLFW library not found. Install libglfw3-dev.")
+  endif()
+  set(SIM_GO2_GLFW_TARGET "${SIM_GO2_GLFW_LIBRARY}")
+endif()
 
 set(
   DEPENDENCY_LIST
@@ -42,6 +59,15 @@ set(
 set(
   SRCS
   src/motor_crc_hg.cc
+)
+
+set(SIMULATE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/mujoco_simulate)
+set(SIMULATE_SRCS
+  ${SIMULATE_DIR}/simulate.cc
+  ${SIMULATE_DIR}/glfw_adapter.cc
+  ${SIMULATE_DIR}/glfw_dispatch.cc
+  ${SIMULATE_DIR}/platform_ui_adapter.cc
+  ${SIMULATE_DIR}/lodepng/lodepng.cpp
 )
 
 ## TODO: Create a huro library and link it to the executables
@@ -77,8 +103,11 @@ install(
 add_executable(sim_g1 apps/sim_g1.cc ${SRCS})
 target_include_directories(sim_g1 PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
-target_link_libraries(sim_g1 mujoco)
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+  ${SIMULATE_DIR}
+  ${SIMULATE_DIR}/lodepng)
+target_sources(sim_g1 PRIVATE ${SIMULATE_SRCS})
+target_link_libraries(sim_g1 mujoco ${SIM_GO2_GLFW_TARGET} Threads::Threads)
 ament_target_dependencies(sim_g1 ${DEPENDENCY_LIST})
 target_compile_features(sim_g1 PUBLIC c_std_99 cxx_std_17)
 target_compile_options(sim_g1 PUBLIC "-Wall;-Wextra;-O3")
@@ -88,10 +117,13 @@ install(
 )
 
 add_executable(sim_go2 apps/sim_go2.cc ${SRCS})
+target_sources(sim_go2 PRIVATE ${SIMULATE_SRCS})
 target_include_directories(sim_go2 PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>)
-target_link_libraries(sim_go2 mujoco)
+  $<INSTALL_INTERFACE:include/${PROJECT_NAME}>
+  ${SIMULATE_DIR}
+  ${SIMULATE_DIR}/lodepng)
+target_link_libraries(sim_go2 mujoco ${SIM_GO2_GLFW_TARGET} Threads::Threads)
 ament_target_dependencies(sim_go2 ${DEPENDENCY_LIST})
 target_compile_features(sim_go2 PUBLIC c_std_99 cxx_std_17)
 target_compile_options(sim_go2 PUBLIC "-Wall;-Wextra;-O3")

@@ -4,6 +4,9 @@
 
 #include <cstdio>
 #include <memory>
+#include <thread>
+#include "glfw_adapter.h"
+#include "simulate.h"
 
 #include <rclcpp/rclcpp.hpp>
 
@@ -37,7 +40,27 @@ int main(int argc, char **argv) {
   auto node = std::make_shared<
       huro::SimNode<unitree_go::msg::LowCmd, unitree_go::msg::LowState,
                     unitree_go::msg::SportModeState, 12>>(params);
-  rclcpp::spin(node);
+
+  mjvCamera cam;
+  mjvOption opt;
+  mjvPerturb pert;
+  mjv_defaultCamera(&cam);
+  mjv_defaultOption(&opt);
+  mjv_defaultPerturb(&pert);
+
+  auto sim = std::make_unique<mujoco::Simulate>(
+      std::make_unique<mujoco::GlfwAdapter>(), &cam, &opt, &pert,
+      /*is_passive=*/true);
+
+  std::thread ros_thread([&]() {
+    node->AttachViewer(sim.get(), &pert);
+    rclcpp::spin(node);
+    sim->exitrequest.store(1);
+  });
+
+  sim->RenderLoop();
+
   rclcpp::shutdown();
+  ros_thread.join();
   return 0;
 }

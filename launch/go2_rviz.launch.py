@@ -28,7 +28,10 @@ def generate_launch_description():
         executable="robot_state_publisher",
         name="robot_state_publisher",
         output="screen",
-        parameters=[{"robot_description": robot_desc}],
+        parameters=[
+            {"robot_description": robot_desc},
+            {"use_sim_time": LaunchConfiguration("use_sim_time")},
+        ],
         arguments=[urdf_path],
     )
 
@@ -47,10 +50,17 @@ def generate_launch_description():
         arguments=[
             "-d" + rviz_file_path,
         ],
+        parameters=[{"use_sim_time": LaunchConfiguration("use_sim_time")}],
     )
 
     ## HURo Node ##
-    core_node = Node(package="huro", executable="root_go2", name="root_go2")
+    core_node = Node(
+        package="huro",
+        executable="root_go2",
+        name="root_go2",
+        output="screen",
+        parameters=[{"use_sim_time": LaunchConfiguration("use_sim_time")}],
+    )
 
     # # Livox Lidar Launch File
     # lidar_launch = IncludeLaunchDescription(

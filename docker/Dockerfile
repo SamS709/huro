@@ -37,6 +37,7 @@ RUN apt-get update && apt-get install -yy \
     libxi-dev \
     libwayland-dev \
     libxkbcommon-dev \
+    libglfw3-dev \
     iproute2 \
     libhidapi-dev \
     && rm -rf /var/lib/apt/lists/*

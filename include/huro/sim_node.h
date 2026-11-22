@@ -6,11 +6,13 @@
 #include <huro/params.h>
 
 #include <mujoco/mujoco.h>
+#include "simulate.h"
 
 #include <array>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -118,6 +120,16 @@ public:
 
   ~SimNode() {}
 
+  void AttachViewer(mujoco::Simulate *sim, mjvPerturb *pert) {
+    simulate_ = sim;
+    perturb_ = pert;
+    RCLCPP_INFO(get_logger(), "AttachViewer: calling Load");
+    simulate_->Load(mj_model_, mj_data_, "go2.xml");
+    RCLCPP_INFO(get_logger(), "AttachViewer: Load returned");
+    std::lock_guard<std::recursive_mutex> lock(simulate_->mtx);
+    mj_forward(mj_model_, mj_data_);
+  }
+
   void LoadMuJoCoPluginLibraries() {
     static bool plugins_initialized = false;
     if (plugins_initialized) {
@@ -190,44 +202,56 @@ public:
   }
 
 protected:
-  void Step() {
-    if (start_sim_) {
-      time_s_ += params_.sim_dt_ms / 1000.0;
 
-      if (params_.fix_base) {
-        FixModelBase();
+  void Step() {
+    if (!start_sim_) return;
+    if (simulate_ && simulate_->exitrequest.load()) { rclcpp::shutdown(); return; }
+
+    OdometryMsg odom_msg;
+    LowStateMsg lowstate_msg;
+    {
+      std::unique_lock<std::recursive_mutex> lock;
+      if (simulate_) lock = std::unique_lock<std::recursive_mutex>(simulate_->mtx);
+
+      if (simulate_ && !simulate_->run) {
+        if (perturb_) mjv_applyPerturbPose(mj_model_, mj_data_, perturb_, 1);
+        mj_forward(mj_model_, mj_data_);
+        simulate_->Sync();
+        return;
       }
 
-      // Calculate control
+      time_s_ += params_.sim_dt_ms / 1000.0;
+      if (params_.fix_base) FixModelBase();
+
       for (size_t i = 0; i < N_MOTORS; ++i) {
         mjtNum q_e = q_des_[i] - mj_data_->qpos[7 + i];
         mjtNum qdot_e = qdot_des_[i] - mj_data_->qvel[6 + i];
-
         mj_data_->ctrl[i] =
             motor_mode_[i] * (kp_[i] * q_e + kd_[i] * qdot_e + tau_ff_[i]);
-        // mj_data_->ctrl[i] = 0.0;
       }
 
-      // Step the simulation
+      if (simulate_ && perturb_) {
+        mjv_applyPerturbPose(mj_model_, mj_data_, perturb_, 0);
+        mjv_applyPerturbForce(mj_model_, mj_data_, perturb_);
+      }
       mj_step(mj_model_, mj_data_);
 
-      // Publish the new state
-      // OdomMsg: world frame base position and linear velocity
-      // LowStateMsg: bodyframe base orientation and angular velocity and
-      // joint state
-      OdometryMsg odom_msg = GenerateOdometryMsg();
-      LowStateMsg lowstate_msg = GenerateLowStateMsg();
+      odom_msg = GenerateOdometryMsg();      // reads mj_data_, so keep it inside
+      lowstate_msg = GenerateLowStateMsg();
+      if (simulate_) simulate_->Sync();
+    }  // lock released here
 
-      odom_pub_->publish(odom_msg);
-      lowstate_pub_->publish(lowstate_msg);
+    odom_pub_->publish(odom_msg);
+    lowstate_pub_->publish(lowstate_msg);
+    rosgraph_msgs::msg::Clock clock_msg;
+    int32_t sec = static_cast<int32_t>(time_s_);
+    double frac = time_s_ - static_cast<double>(sec);
+    clock_msg.clock.sec = sec;
+    clock_msg.clock.nanosec = static_cast<uint32_t>(frac * 1e9);
+    clock_pub_->publish(clock_msg);
 
-      // Publish clock for use_sim_time synchronization
-      rosgraph_msgs::msg::Clock clock_msg;
-      int32_t sec = static_cast<int32_t>(time_s_);
-      double frac = time_s_ - static_cast<double>(sec);
-      clock_msg.clock.sec = sec;
-      clock_msg.clock.nanosec = static_cast<uint32_t>(frac * 1e9);
-      clock_pub_->publish(clock_msg);
+    if (simulate_ != nullptr) {
+      simulate_->Sync();
     }
   }
 
@@ -423,6 +447,8 @@ protected:
 
   mjModel *mj_model_;
   mjData *mj_data_;
+  mujoco::Simulate *simulate_ = nullptr;
+  mjvPerturb *perturb_ = nullptr;
 
   std::array<int, N_MOTORS> motor_mode_;
   std::array<double, N_MOTORS> q_des_;
