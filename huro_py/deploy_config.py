@@ -12,7 +12,7 @@ DEFAULT_POS_SDK_SIM = (0.1, 0.8, -1.5, -0.1, 0.8, -1.5, 0.1, 1.0, -1.5, -0.1, 1.
 @dataclass
 class DeployConfig:
     sim: bool = False
-    policy_name: str = "policy_cnn_rnn_robust_1.pt"
+    policy_name: str = "policy_foot_1.pt"
     iface: str = "enp0s31f6"  # network interface of the real robot
 
     # ---- timing
@@ -23,10 +23,10 @@ class DeployConfig:
     kd_stand: float = 5.0
     kp_policy: float = 25.0  # MUST match the training actuator model
     kd_policy: float = 0.5
-    action_scale: list = [0.06, 0.03, 0.08]
+    action_scale: tuple[float,float,float] = (0.06, 0.03, 0.08)
     clip_actions: float | None = None  # training cfg.clamp_actions -> desired_clip_actions
     filter_alpha: float | None = None  # training cfg.filter_actions -> alpha (0.8 in the training env)
-    proprio_hist_length: int = 0  # MUST equal the training cfg.proprio_hist_length (policy input = H+1 frames)
+    proprio_hist_length: int = 5  # MUST equal the training cfg.proprio_hist_length (policy input = H+1 frames)
 
     time_to_stand: float = 5.0  # s, stand up / down ramp
     emergency_release_time: float = 5.0  # s, gains decay to zero
@@ -61,7 +61,7 @@ class DeployConfig:
     foot_vel: float = 0.1
     joint_acc: float = 0.0025
     torque: float = 0.05            # ≈ 1 / typical peak torque; for a 23.5 Nm limit use ~0.04
-    cmd_scale: list = [2.0, 2.0, 0.5]
+    cmd_scale: tuple[float, float, float] = (2.0, 2.0, 0.5)
     action: float = 1.0
     height: float = 5.0             # heights/clearances are ~0.1–0.4 m → ~0.5–2
     contact_force: float = 0.01     # feet forces ~0–150 N → 0–1.5

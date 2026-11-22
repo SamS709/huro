@@ -41,6 +41,6 @@ class PolicyRunner:
 
         obs = self.loc.build_obs(ang_vel=state.gyro.to(d)[None], gravity=gravity_b[None], joint_pos_rel=(q - self.default_policy)[None], joint_vel=dq[None], 
                                  noise_scale=0.0, cmd_vel=cmd.to(d)[None], return_dict=False)  # [1, 45] = proprio(30) + cmd(3) + last action(12)
-        self.loc.act(obs, grid)  # grid [1, 2, X, Y]
-        target_policy = self.loc.joint_targets(self.default_policy[None])[0]
+        self.loc.act(obs, grid.to(d))  # grid [1, 2, X, Y]
+        target_policy = self.loc.joint_targets()[0]
         return self.mapper.to_sdk(target_policy.cpu())

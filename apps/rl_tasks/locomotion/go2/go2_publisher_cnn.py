@@ -209,7 +209,7 @@ class Go2PolicyController(Node):
             log.warning("No lidar cloud: height grid cleared (all cells invalid).", throttle_duration_sec=2.0)
             self.lidar_map.clear()
         cmd = self.commands.get(now)
-        q_target = self.runner.step(state, cmd, self.lidar_map.observation())
+        q_target = self.runner.step(state, cmd, self.lidar_map.observation(False))
         self._publish(q_target, self.cfg.kp_policy, self.cfg.kd_policy)
 
 

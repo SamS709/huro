@@ -68,7 +68,11 @@ class LidarHeightMap:
         self.age[hit] = 0.0
         self.last_update = now_s
 
-    def observation(self) -> torch.Tensor:
+    def observation(self, zero_test: bool = False) -> torch.Tensor:
         """[1, 2, X, Y] = (height, valid), same layout as the locomotion actor grid in simulation."""
+        if zero_test:
+            h = torch.zeros_like(self.height[None])
+            valid = torch.zeros_like(self.valid[None], dtype=torch.float32)
+            return torch.stack([self.grid.to_image(h), self.grid.to_image(valid)], dim=1)
         h = torch.nan_to_num(self.height[None]).clamp(-10.0, 10.0)
         return torch.stack([self.grid.to_image(h), self.grid.to_image(self.valid[None].float())], dim=1)

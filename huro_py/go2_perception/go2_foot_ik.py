@@ -65,6 +65,7 @@ class Go2FootIK:
     # ---- kinematics -----------------------------------------------------------------------------------------
     def fk(self, q: torch.Tensor) -> torch.Tensor:
         """q [N,4,3] -> foot position in hip frame [N,4,3]."""
+        q = q.to(device=self.device, dtype=torch.float32)
         q0, q1, q2 = q[..., 0], q[..., 1], q[..., 2]
         x = -self.l1 * torch.sin(q1) - self.l2 * torch.sin(q1 + q2)
         z = -self.l1 * torch.cos(q1) - self.l2 * torch.cos(q1 + q2)
@@ -78,6 +79,7 @@ class Go2FootIK:
         unreachable targets are projected onto the reachable workspace (joint limits).
         ``return_violation``: also return [N] = how far the targets were outside the workspace
         (sum over legs of the knee-cosine clamp + joint-limit clamp, in rad-ish units). 0 = fully reachable."""
+        p = p.to(device=self.device, dtype=torch.float32)
         px, py, pz = p[..., 0], p[..., 1], p[..., 2]
         d = self.d
 
@@ -112,12 +114,15 @@ class Go2FootIK:
     # ---- convenience for the policy ------------------------------------------------------------------------
     def default_foot_pos(self, default_joint_pos: torch.Tensor) -> torch.Tensor:
         """default_joint_pos [N,12] or [12] (robot order) -> nominal foot position [N,4,3] (hip frame)."""
+        default_joint_pos = default_joint_pos.to(device=self.device, dtype=torch.float32)
         q = self.joints_to_legs(default_joint_pos.reshape(-1, 12))
         return self.fk(q)
 
     def foot_target(self, action: torch.Tensor, default_foot: torch.Tensor, scale) -> torch.Tensor:
         """Foot target in hip frame [N,4,3]. ``scale``: float, or per-axis (sx, sy, sz) in metres
         (list / tuple / tensor of shape [3]); the same scale is used for all four legs."""
+        action = action.to(device=self.device, dtype=torch.float32)
+        default_foot = default_foot.to(device=self.device, dtype=torch.float32)
         scale = torch.as_tensor(scale, dtype=action.dtype, device=action.device)  # scalar or [3] -> broadcasts
         return default_foot + scale * action.view(-1, 4, 3)
 
@@ -134,6 +139,8 @@ class Go2FootIK:
     def foot_vel(self, q: torch.Tensor, qd: torch.Tensor) -> torch.Tensor:
         """Foot velocity in the hip frame [N,4,3] from joint pos q [N,4,3] and joint vel qd [N,4,3] (analytic J qd).
         Use ``joints_to_legs`` to convert the robot-ordered joint tensors first."""
+        q = q.to(device=self.device, dtype=torch.float32)
+        qd = qd.to(device=self.device, dtype=torch.float32)
         q0, q1, q2 = q[..., 0], q[..., 1], q[..., 2]
         q12 = q1 + q2
         c0, s0 = torch.cos(q0), torch.sin(q0)
