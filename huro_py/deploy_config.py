@@ -12,9 +12,65 @@ DEFAULT_POS_SDK_SIM = (0.1, 0.8, -1.5, -0.1, 0.8, -1.5, 0.1, 1.0, -1.5, -0.1, 1.
 @dataclass
 class DeployConfig:
     sim: bool = False
-    policy_name: str = "policy_foot_1.pt"
+    action_space: str = "joint" # foot or joint
+    
+    if action_space == "foot":
+        policy_name: str = "policy_foot_1.pt"
+        action_scale: tuple[float,float,float] = (0.06, 0.03, 0.08)
+        
+        # obs scales
+        lin_vel: float = 2.0
+        ang_vel: float = 0.25
+        gravity: float = 1.0
+        joint_pos: float = 1.0
+        joint_vel: float = 0.05
+        foot_pos: float = 5.0
+        foot_vel: float = 0.1
+        joint_acc: float = 0.0025
+        torque: float = 0.05            
+        cmd_scale: tuple[float, float, float] = (2.0, 2.0, 0.5)
+        action: float = 1.0
+        height: float = 5.0             
+        contact_force: float = 0.01    
+        air_time: float = 1.0           
+        feet_pos: float = 2.0           
+        feet_vel: float = 0.5
+        friction: float = 1.0        
+        restitution: float = 5.0    
+        mass: float = 0.5            
+        com: float = 10.0            
+        gain: float = 5.0            
+        
+            
+    else:
+        policy_name: str = "policy_cnn_rnn_robust_1.pt"
+        
+        action_scale: float = 0.25
+        
+        # obs scales
+        lin_vel: float = 1.0
+        ang_vel: float = 1.0
+        gravity: float = 1.0
+        joint_pos: float = 1.0
+        joint_vel: float = 1.0
+        foot_pos: float = 1.0
+        foot_vel: float = 1.0
+        joint_acc: float = 1.0
+        torque: float = 1.0             
+        cmd_scale: tuple[float, float, float] = (1.0, 1.0, 1.0)
+        action: float = 1.0
+        height: float = 1.0            
+        contact_force: float = 1.0    
+        air_time: float = 1.0           
+        feet_pos: float = 1.0           
+        feet_vel: float = 1.0
+        friction: float = 1.0        
+        restitution: float = 1.0     
+        mass: float = 1.0            
+        com: float = 1.0            
+        gain: float = 1.0            
+        
     iface: str = "enp0s31f6"  # network interface of the real robot
-
     # ---- timing
     step_dt: float = 1.0 / 50.0  # policy rate; must equal the training control dt
 
@@ -23,11 +79,11 @@ class DeployConfig:
     kd_stand: float = 5.0
     kp_policy: float = 25.0  # MUST match the training actuator model
     kd_policy: float = 0.5
-    action_scale: tuple[float,float,float] = (0.06, 0.03, 0.08)
+  
     clip_actions: float | None = None  # training cfg.clamp_actions -> desired_clip_actions
     filter_alpha: float | None = None  # training cfg.filter_actions -> alpha (0.8 in the training env)
-    proprio_hist_length: int = 5  # MUST equal the training cfg.proprio_hist_length (policy input = H+1 frames)
-
+    # proprio_hist_length: int = 5  # MUST equal the training cfg.proprio_hist_length (policy input = H+1 frames)
+    proprio_hist_length: int = 0
     time_to_stand: float = 5.0  # s, stand up / down ramp
     emergency_release_time: float = 5.0  # s, gains decay to zero
 
@@ -52,27 +108,7 @@ class DeployConfig:
     # ---- joystick (sensor_msgs/Joy button indices)
     buttons: dict = field(default_factory=lambda: {"emergency": 8, "policy": 9, "stand_down": 0, "stand_up": 4})
     
-    lin_vel: float = 2.0
-    ang_vel: float = 0.25
-    gravity: float = 1.0
-    joint_pos: float = 1.0
-    joint_vel: float = 0.05
-    foot_pos: float = 5.0
-    foot_vel: float = 0.1
-    joint_acc: float = 0.0025
-    torque: float = 0.05            # ≈ 1 / typical peak torque; for a 23.5 Nm limit use ~0.04
-    cmd_scale: tuple[float, float, float] = (2.0, 2.0, 0.5)
-    action: float = 1.0
-    height: float = 5.0             # heights/clearances are ~0.1–0.4 m → ~0.5–2
-    contact_force: float = 0.01     # feet forces ~0–150 N → 0–1.5
-    air_time: float = 1.0           # already clamped to 1 s
-    feet_pos: float = 2.0           # offsets from the base, ~±0.3 m
-    feet_vel: float = 0.5
-    friction: float = 1.0        # 0.3–1.2
-    restitution: float = 5.0     # 0–0.15 → 0–0.75
-    mass: float = 0.5            # -1..+3 kg → -0.5..1.5
-    com: float = 10.0            # ±0.1 m → ±1
-    gain: float = 5.0            # ±0.2 → ±1
+    
 
     @property
     def default_pos_sdk(self) -> tuple[float, ...]:

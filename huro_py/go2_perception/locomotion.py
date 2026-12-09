@@ -10,8 +10,41 @@ from .go2_foot_ik import Go2FootIK
 # Observation noise of the locomotion policy (ang vel, projected gravity, joint pos, joint vel). Sim only.
 PROPRIO_NOISE = (0.1, 0.05, 0.01, 0.1)
 
+def joint_targets(filter_alpha: float | None, prev_action: torch.Tensor, action: torch.Tensor, action_scale: torch.Tensor, action_space: str, ik = None, default_foot = None, default_joint = None) -> torch.Tensor:
+    a = action
+    if filter_alpha is not None:
+        a = filter_alpha * a + (1.0 - filter_alpha) * prev_action
+    if action_space == "foot":
+        return joint_targets_foot(action, action_scale, ik, default_foot)
+    else: 
+        return joint_targets_joint(action, action_scale, default_joint)
 
-def build_proprio(s, ang_vel, gravity, joint_pos_rel, joint_vel, ik: Go2FootIK, default_joint_pos: torch.Tensor, default_foot_pos: torch.Tensor,
+
+def joint_targets_foot(action, action_scale, ik, default_foot) -> torch.Tensor:
+    return ik.foot_action_to_joint_targets(action, default_foot, action_scale)
+
+def joint_targets_joint(action, action_scale, default_joint) -> torch.Tensor:
+    return default_joint + action_scale * action
+    
+
+def build_proprio_joint(s, ang_vel, gravity, joint_pos_rel, joint_vel, noise_scale: float = 0.0, return_dict: bool = False) -> torch.Tensor | dict:
+    """Policy proprio [N,30]. ``noise_scale`` = 0 on the robot, 1.0 (randomize) in simulation."""
+    parts = []
+    for x, a in zip((ang_vel, gravity, joint_pos_rel, joint_vel), PROPRIO_NOISE):
+        if noise_scale > 0.0:
+            x = x + (2.0 * torch.rand_like(x) - 1.0) * a * noise_scale
+        parts.append(x)
+        
+    if return_dict:
+        return {
+            "ang_vel": ang_vel * s.ang_vel,
+            "gravity": gravity * s.gravity,
+            "joint_pos_rel": joint_pos_rel * s.joint_pos,
+            "joint_vel": joint_vel * s.joint_vel,
+        } 
+    return torch.cat(parts, dim=-1)
+
+def build_proprio_foot(s, ang_vel, gravity, joint_pos_rel, joint_vel, ik: Go2FootIK, default_joint_pos: torch.Tensor, default_foot_pos: torch.Tensor,
                   noise_scale: float = 0.0, return_dict=False) -> torch.Tensor | dict:
     """Policy proprio [N,54] = ang_vel(3), gravity(3), joint_pos_rel(12), joint_vel(12), foot_pos_rel(12), foot_vel(12).
     Foot terms are computed from the (noisy) joint terms, exactly as on the robot. ``noise_scale`` = 0 on the robot."""
@@ -38,9 +71,9 @@ def build_proprio(s, ang_vel, gravity, joint_pos_rel, joint_vel, ik: Go2FootIK, 
     return torch.cat([ang_vel * s.ang_vel, gravity * s.gravity, joint_pos_rel * s.joint_pos, joint_vel * s.joint_vel, foot_pos_rel * s.foot_pos, foot_vel * s.foot_vel], dim=-1)
 
 
-def loc_frame_dim(num_joints: int) -> int:
+def loc_frame_dim(num_joints: int, action_space: str = "foot") -> int:
     """proprio (3 + 3 + 4 * num_joints) + cmd (3) + last action (num_joints) = 9 + 5 * num_joints (69 for 12 joints)."""
-    return 9 + 5 * num_joints
+    return 9 + 5 * num_joints if action_space == "foot" else 9 + 3 * num_joints
 
 
 def build_loc_obs(s, proprio: torch.Tensor | dict[str, torch.Tensor], cmd_vel: torch.Tensor, last_actions: torch.Tensor, return_dict: bool = False, device: str="cuda") -> torch.Tensor | dict[str, torch.Tensor]:
@@ -98,10 +131,15 @@ class LocomotionController:
     to [N, (H+1)*45]. ``proprio_hist_length`` (H) MUST equal the value the policy was trained with.
     """
 
-    def __init__(self, policy_path: str, num_envs: int, num_joints: int, action_scale: float, device, default_joint_pos: torch.Tensor, obs_scale_cfg,
+    def __init__(self, policy_path: str, action_space: str,num_envs: int, num_joints: int, action_scale: float, device, default_joint_pos: torch.Tensor, obs_scale_cfg,
                  hidden_dim: int = 128, clip_actions: float | None = None, filter_alpha: float | None = None,
                  proprio_hist_length: int = 0):
         self.device = device
+        self.action_space = action_space
+        self._default_joint_pos = default_joint_pos.to(device=device, dtype=torch.float32)
+        if action_space == "foot":
+            self.ik : Go2FootIK = Go2FootIK(device=device)
+            self._default_foot = self.ik.default_foot_pos(default_joint_pos)
         self.num_envs = num_envs
         self.action_scale = torch.tensor([action_scale], device=device)
         self.obs_scale_cfg = obs_scale_cfg
@@ -109,9 +147,7 @@ class LocomotionController:
         # The raw (clipped) action is what the policy gets back as 'last action'; only the joint target is filtered.
         self.clip_actions = None if clip_actions is None else float(clip_actions)
         self.filter_alpha = None if filter_alpha is None else float(filter_alpha)
-        self.ik : Go2FootIK = Go2FootIK(device=device)
-        self._default_joint_pos = default_joint_pos.to(device=device, dtype=torch.float32)
-        self._default_foot = self.ik.default_foot_pos(default_joint_pos)
+        
         path = os.path.expanduser(policy_path)
         if not os.path.isabs(path):
             path = os.path.join(os.getcwd(), path)
@@ -150,7 +186,7 @@ class LocomotionController:
 
         self.actions = torch.zeros(num_envs, num_joints, device=device)
         self.prev_actions = torch.zeros_like(self.actions)
-        self.history = ProprioHistory(num_envs, loc_frame_dim(num_joints), proprio_hist_length, device)
+        self.history = ProprioHistory(num_envs, loc_frame_dim(num_joints, action_space), proprio_hist_length, device)
 
     def reset(self, env_ids: torch.Tensor) -> None:
         env_ids = env_ids.to(device=self.device, dtype=torch.long).flatten()
@@ -172,8 +208,9 @@ class LocomotionController:
         self.actions[env_ids] = 0.0
         self.prev_actions[env_ids] = 0.0
         self.history.reset(env_ids)
-    def build_proprio(self, ang_vel, gravity, joint_pos_rel, joint_vel, noise_scale: float = 0.0, return_dict: bool=False) -> torch.Tensor | dict:
-        return build_proprio(
+        
+    def build_proprio_foot(self, ang_vel, gravity, joint_pos_rel, joint_vel, noise_scale: float = 0.0, return_dict: bool=False) -> torch.Tensor | dict:
+        return build_proprio_foot(
             s=self.obs_scale_cfg, 
             ang_vel = ang_vel,
             gravity=gravity,
@@ -185,16 +222,37 @@ class LocomotionController:
             noise_scale=noise_scale,
             return_dict=return_dict
         )
+        
+    def build_proprio_joint(self, ang_vel, gravity, joint_pos_rel, joint_vel, noise_scale: float = 0.0, return_dict: bool=False):
+        return build_proprio_joint(
+            s=self.obs_scale_cfg, 
+            ang_vel = ang_vel,
+            gravity=gravity,
+            joint_pos_rel=joint_pos_rel,
+            joint_vel=joint_vel,
+            noise_scale=noise_scale,
+            return_dict=return_dict
+        )
     
     def build_obs(self, ang_vel, gravity, joint_pos_rel, joint_vel, noise_scale: float, cmd_vel: torch.Tensor, return_dict: bool = False) -> torch.Tensor | dict:
         """Current frame [N,45]. Uses the PREVIOUS action (call before ``act``)."""
-        proprio = self.build_proprio(
-                                ang_vel = ang_vel,
-                                gravity=gravity,
-                                joint_pos_rel=joint_pos_rel,
-                                joint_vel=joint_vel,
-                                noise_scale=noise_scale,
-                                return_dict=return_dict)
+        if self.action_space == "foot":
+            proprio = self.build_proprio_foot(
+                                    ang_vel = ang_vel,
+                                    gravity=gravity,
+                                    joint_pos_rel=joint_pos_rel,
+                                    joint_vel=joint_vel,
+                                    noise_scale=noise_scale,
+                                    return_dict=return_dict)
+        else:
+            proprio = self.build_proprio_joint(
+                ang_vel = ang_vel,
+                gravity=gravity,
+                joint_pos_rel=joint_pos_rel,
+                joint_vel=joint_vel,
+                noise_scale=noise_scale,
+                return_dict=return_dict
+            )
         return build_loc_obs(
             s=self.obs_scale_cfg,
             proprio=proprio,
@@ -218,9 +276,10 @@ class LocomotionController:
         return self.actions
 
     def joint_targets(self) -> torch.Tensor:
-        a = self.actions
-        if self.filter_alpha is not None:
-            a = self.filter_alpha * a + (1.0 - self.filter_alpha) * self.prev_actions
-        joint_targets = self.ik.foot_action_to_joint_targets(a, self._default_foot, self.action_scale)
-        assert type(joint_targets) is torch.Tensor
-        return joint_targets
+        if self.action_space == "foot":
+            ik = self.ik
+            default_foot = self._default_foot
+        else:
+            ik = None
+            default_foot = None
+        return joint_targets(self.filter_alpha, self.prev_actions, self.actions, self.action_scale, self.action_space, ik, default_foot, self._default_joint_pos)

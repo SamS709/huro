@@ -66,9 +66,9 @@ class Go2PolicyController(Node):
                 "CUDA is unavailable. Start the Docker container with the NVIDIA "
                 "runtime (--gpus device=1) before running go2_publisher_cnn.py."
             )
-        self.device = torch.device("cuda:0")
+        self.device = torch.device("cpu")
         self.get_logger().info(
-            f"Using device: {self.device} ({torch.cuda.get_device_name(self.device)})"
+            f"Using device: {self.device}"
         )
 
         # ---- model, joint mapping, sensors, commands

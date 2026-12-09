@@ -19,7 +19,7 @@ class PolicyRunner:
         self.mapper, self.device = mapper, device
         
         self.loc = LocomotionController(
-            policy_path, num_envs=1, num_joints=12, action_scale=cfg.action_scale, device=device, 
+            policy_path, action_space=cfg.action_space, num_envs=1, num_joints=12, action_scale=cfg.action_scale, device=device, 
             default_joint_pos=mapper.default_pos_policy, obs_scale_cfg=cfg,
             clip_actions=cfg.clip_actions, filter_alpha=cfg.filter_alpha,
             proprio_hist_length=cfg.proprio_hist_length,
